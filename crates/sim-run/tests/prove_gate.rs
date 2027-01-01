@@ -29,7 +29,14 @@ fn load_receipt() -> String {
 
 fn spawn(args: &[&str]) -> std::io::Result<Output> {
     let _guard = CHILD.lock().unwrap_or_else(|poison| poison.into_inner());
-    Command::new(env!("CARGO_BIN_EXE_sim")).args(args).output()
+    // The compile leaf runs a full `cargo check` of sim-lib-world in the
+    // child's scratch target; four parallel rustc jobs exhaust the
+    // hosted runner's 16 GB and the check fails (phase/10). One job
+    // bounds the child's memory; the assertions are unchanged.
+    Command::new(env!("CARGO_BIN_EXE_sim"))
+        .args(args)
+        .env("CARGO_BUILD_JOBS", "1")
+        .output()
 }
 
 fn run(args: &[&str]) -> Output {
