@@ -110,17 +110,25 @@ fn diagnostic(record: &str) -> String {
         let view = record[start + 7..end]
             .replace("\\\"", "\"")
             .replace("\\\\", "\\");
+        let decode = |hex: &str| -> String {
+            (0..hex.len() / 2)
+                .filter_map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok())
+                .map(|b| b as char)
+                .collect()
+        };
         for part in view.split(';') {
             let mut words = part.split_whitespace();
             if words.next() == Some("fail") {
                 let leaf = words.next().unwrap_or("?");
                 let _digest = words.next();
-                let hex = words.next().unwrap_or("");
-                let decoded = (0..hex.len() / 2)
-                    .filter_map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok())
-                    .map(|b| b as char)
-                    .collect::<String>();
-                details.push_str(&format!(" fail-detail {leaf}={decoded}"));
+                let _detail = words.next();
+                let actual = decode(words.next().unwrap_or(""));
+                let expected = decode(words.next().unwrap_or(""));
+                let required = decode(words.next().unwrap_or(""));
+                let present = decode(words.next().unwrap_or(""));
+                details.push_str(&format!(
+                    " fail {leaf} actual={actual:?} expected={expected:?} required={required:?} present={present:?}"
+                ));
             }
         }
     }
