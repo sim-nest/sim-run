@@ -96,6 +96,34 @@ fn diagnostic(record: &str) -> String {
         }
         None => record.to_owned(),
     };
+    let mut details = String::new();
+    if let Some(start) = record.find("(view \"") {
+        let mut end = start + 7;
+        let bytes = record.as_bytes();
+        while end < bytes.len() {
+            match bytes[end] {
+                b'\\' => end += 2,
+                b'"' => break,
+                _ => end += 1,
+            }
+        }
+        let view = record[start + 7..end]
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\");
+        for part in view.split(';') {
+            let mut words = part.split_whitespace();
+            if words.next() == Some("fail") {
+                let leaf = words.next().unwrap_or("?");
+                let _digest = words.next();
+                let hex = words.next().unwrap_or("");
+                let decoded = (0..hex.len() / 2)
+                    .filter_map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok())
+                    .map(|b| b as char)
+                    .collect::<String>();
+                details.push_str(&format!(" fail-detail {leaf}={decoded}"));
+            }
+        }
+    }
     let mem = std::fs::read_to_string("/proc/meminfo")
         .ok()
         .and_then(|text| {
@@ -106,10 +134,11 @@ fn diagnostic(record: &str) -> String {
         })
         .unwrap_or_else(|| "unknown".to_owned());
     format!(
-        "PROVE-GATE-DIAGNOSTIC target={} jobs={} mem={} record={}",
+        "PROVE-GATE-DIAGNOSTIC target={} jobs={} mem={}{} record={}",
         std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "unset".to_owned()),
         std::env::var("CARGO_BUILD_JOBS").unwrap_or_else(|_| "unset".to_owned()),
         mem,
+        details,
         stripped
     )
 }
