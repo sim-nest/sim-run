@@ -27,12 +27,13 @@ fn load_receipt() -> String {
     text
 }
 
-fn run(args: &[&str]) -> Output {
+fn spawn(args: &[&str]) -> std::io::Result<Output> {
     let _guard = CHILD.lock().unwrap_or_else(|poison| poison.into_inner());
-    Command::new(env!("CARGO_BIN_EXE_sim"))
-        .args(args)
-        .output()
-        .expect("run sim")
+    Command::new(env!("CARGO_BIN_EXE_sim")).args(args).output()
+}
+
+fn run(args: &[&str]) -> Output {
+    spawn(args).expect("run sim")
 }
 
 fn stdout(output: &Output) -> String {
@@ -257,11 +258,7 @@ fn a_split_cold_view_reaches_the_installed_binary() {
     assert!(parts.iter().all(|part| part.len() <= CHUNK));
     assert!(parts[0].starts_with("sim-world-portable-union-v1"));
 
-    let _guard = CHILD.lock().unwrap_or_else(|poison| poison.into_inner());
-    let refused = Command::new(env!("CARGO_BIN_EXE_sim"))
-        .args(["prove", "status", view.as_str()])
-        .output()
-        .expect_err("one host argument");
+    let refused = spawn(&["prove", "status", view.as_str()]).expect_err("one host argument");
     assert_eq!(
         refused.kind(),
         std::io::ErrorKind::ArgumentListTooLong,
