@@ -258,6 +258,17 @@ fn prove_plan_lists_the_union_and_keeps_native_leaves_out() {
 
 #[test]
 fn prove_cold_record_matches_on_a_second_run() {
+    // INSTRUMENTED (never merged): print the raw seal record so a CI
+    // failure names the survey gap reason.
+    let seal = spawn(&["world", "measure", "seal"]);
+    if let Ok(out) = &seal {
+        eprintln!(
+            "SEAL-PROBE status={} stdout={} stderr={}",
+            out.status,
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
     let cold = assert_quiet_receipt(&run(&["prove", "run", "cold"]));
     assert!(
         cold.starts_with("#(prove/cold-v1 "),
