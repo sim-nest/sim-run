@@ -94,7 +94,7 @@ fn installed_fresh_admits_without_a_completion_seal() {
     ]));
     assert_eq!(
         line,
-        "#(world/fresh-v1 (change \"independent\") (converge-second 0) (deliver-second 0) (effects 0) (linux \"absent\") (project \"harbor\") (resident true) (seal \"unclaimed\") (subprocesses 0) (succession \"portable\"))"
+        "#(world/fresh-v1 (change \"independent\") (compared \"independent harbor provider/marker observed marker-next\") (converge-second 0) (deliver-second 0) (effects 0) (linux \"absent\") (project \"harbor\") (recovered \"independent\") (resident true) (seal \"unclaimed\") (subprocesses 0) (succession \"portable\"))"
     );
 }
 
