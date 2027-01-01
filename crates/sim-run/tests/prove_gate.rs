@@ -6,6 +6,15 @@
 // conformance: the installed binary loads prove and keeps other verbs on their own paths.
 
 use std::process::{Command, Output};
+use std::sync::Mutex;
+
+// Serializes every `sim` child spawn in this binary. A cold run executes
+// the compile leaf, which runs a full `cargo check` of sim-lib-world in
+// the child's own scratch target; concurrent children on a constrained
+// runner exhaust memory and the check fails, surfacing as a proof-failed
+// phase/10 (and, downstream, phase/14). One child at a time keeps the
+// assertion set unchanged while removing the parallel-compile load.
+static CHILD: Mutex<()> = Mutex::new(());
 
 fn load_receipt() -> String {
     let mut text = String::from("#(prove/load-receipt-v1 (provider \"");
@@ -19,6 +28,7 @@ fn load_receipt() -> String {
 }
 
 fn run(args: &[&str]) -> Output {
+    let _guard = CHILD.lock().unwrap_or_else(|poison| poison.into_inner());
     Command::new(env!("CARGO_BIN_EXE_sim"))
         .args(args)
         .output()
@@ -247,6 +257,7 @@ fn a_split_cold_view_reaches_the_installed_binary() {
     assert!(parts.iter().all(|part| part.len() <= CHUNK));
     assert!(parts[0].starts_with("sim-world-portable-union-v1"));
 
+    let _guard = CHILD.lock().unwrap_or_else(|poison| poison.into_inner());
     let refused = Command::new(env!("CARGO_BIN_EXE_sim"))
         .args(["prove", "status", view.as_str()])
         .output()
