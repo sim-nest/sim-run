@@ -70,6 +70,87 @@ fn field(record: &str, name: &str) -> String {
     rest[..end].to_owned()
 }
 
+/// Compact diagnostic for a cold record: the record with its (huge) view
+/// field stripped, plus the host profile. The full record is one line over
+/// the CI log limit, so failures print this instead of the record itself.
+/// Instrumentation only; never merged.
+fn diagnostic(record: &str) -> String {
+    let stripped = match record.find("(view \"") {
+        Some(start) => {
+            let mut end = start + 7;
+            let bytes = record.as_bytes();
+            while end < bytes.len() {
+                match bytes[end] {
+                    b'\\' => end += 2,
+                    b'"' => break,
+                    _ => end += 1,
+                }
+            }
+            let view_len = end - (start + 7);
+            let mut out = record[..start].to_owned();
+            out.push_str(&format!("(view <{view_len} bytes>)"));
+            if end < bytes.len() {
+                out.push_str(&record[end + 1..]);
+            }
+            out
+        }
+        None => record.to_owned(),
+    };
+    let mut details = String::new();
+    if let Some(start) = record.find("(view \"") {
+        let mut end = start + 7;
+        let bytes = record.as_bytes();
+        while end < bytes.len() {
+            match bytes[end] {
+                b'\\' => end += 2,
+                b'"' => break,
+                _ => end += 1,
+            }
+        }
+        let view = record[start + 7..end]
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\");
+        let decode = |hex: &str| -> String {
+            (0..hex.len() / 2)
+                .filter_map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok())
+                .map(|b| b as char)
+                .collect()
+        };
+        for part in view.split(';') {
+            let mut words = part.split_whitespace();
+            if words.next() == Some("fail") {
+                let leaf = words.next().unwrap_or("?");
+                let _digest = words.next();
+                let _detail = words.next();
+                let actual = decode(words.next().unwrap_or(""));
+                let expected = decode(words.next().unwrap_or(""));
+                let required = decode(words.next().unwrap_or(""));
+                let present = decode(words.next().unwrap_or(""));
+                details.push_str(&format!(
+                    " fail {leaf} actual={actual:?} expected={expected:?} required={required:?} present={present:?}"
+                ));
+            }
+        }
+    }
+    let mem = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find_map(|line| line.strip_prefix("MemAvailable:"))
+                .map(str::trim)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "unknown".to_owned());
+    format!(
+        "PROVE-GATE-DIAGNOSTIC target={} jobs={} mem={}{} record={}",
+        std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "unset".to_owned()),
+        std::env::var("CARGO_BUILD_JOBS").unwrap_or_else(|_| "unset".to_owned()),
+        mem,
+        details,
+        stripped
+    )
+}
+
 fn view_of(record: &str) -> String {
     const KEY: &str = "(view \"";
     let start = record.find(KEY).expect("view field") + KEY.len();
@@ -170,8 +251,12 @@ fn prove_plan_lists_the_union_and_keeps_native_leaves_out() {
 #[test]
 fn prove_cold_record_matches_on_a_second_run() {
     let cold = assert_quiet_receipt(&run(&["prove", "run", "cold"]));
-    assert!(cold.starts_with("#(prove/cold-v1 "), "{cold}");
-    assert!(!cold.contains("proof-failed"), "{cold}");
+    assert!(
+        cold.starts_with("#(prove/cold-v1 "),
+        "{}",
+        diagnostic(&cold)
+    );
+    assert!(!cold.contains("proof-failed"), "{}", diagnostic(&cold));
     assert_eq!(field(&cold, "denominator"), "29");
     assert_eq!(field(&cold, "executed"), "29");
     assert_eq!(field(&cold, "effects"), "0");
@@ -183,7 +268,13 @@ fn prove_cold_record_matches_on_a_second_run() {
     assert!(view.starts_with("sim-world-portable-union-v1;"), "{view}");
 
     let second = assert_quiet_receipt(&run(&["prove", "run", "cold"]));
-    assert_eq!(cold, second);
+    if cold != second {
+        panic!(
+            "cold runs differ\n{}\n{}",
+            diagnostic(&cold),
+            diagnostic(&second)
+        );
+    }
 }
 
 const HOST_ARGUMENT_LIMIT: usize = 131_072;
@@ -235,6 +326,7 @@ fn prove(prefix: &[&str], parts: &[&str]) -> String {
 #[test]
 fn a_split_cold_view_reaches_the_installed_binary() {
     let cold = assert_quiet_receipt(&run(&["prove", "run", "cold"]));
+    assert!(!cold.contains("proof-failed"), "{}", diagnostic(&cold));
     let view = view_of(&cold);
     assert!(
         view.len() > HOST_ARGUMENT_LIMIT,
