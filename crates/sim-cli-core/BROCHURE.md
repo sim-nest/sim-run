@@ -1,7 +1,6 @@
 # sim-cli-core
 
-In one line: Give command libraries and their dispatcher one shared naming
-agreement without pulling a bootloader into every command library.
+In one line: Give command libraries and their dispatcher one shared naming agreement without pulling a bootloader into every command library.
 
 ## What it gives you
 
